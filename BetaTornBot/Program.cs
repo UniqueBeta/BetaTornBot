@@ -16,6 +16,7 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<DiscordSocketClient>()));
 
 builder.Services.AddHostedService<DiscordBotService>();
+builder.Services.AddHostedService<EnemyTrackerHostedService>();
 
 var host = builder.Build();
 
