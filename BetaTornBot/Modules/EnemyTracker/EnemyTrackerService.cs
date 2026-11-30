@@ -149,10 +149,10 @@ internal static class EnemyMessages
         return e.Kind switch
         {
             EnemyEventKind.LeavingHospitalSoon =>
-                $"⏰ {name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
+                $"{name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
 
             EnemyEventKind.LeftHospitalEarly =>
-                $"💊 {name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
+                $"{name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
                 $"(a medical item, or a revive).\n{attack}",
 
             EnemyEventKind.FlewOutOfTorn =>
