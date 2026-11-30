@@ -33,7 +33,9 @@ namespace BetaTornBot.Modules.WarModule
         [Summary("faction-take", "Percentage of war pay that goes to the faction in percentage (20 = 20%)")] double factionTake = 20,
         [Summary("assist-window", "Number of seconds before the hit started (or 0 for only overlapping")] int assistWindowSeconds = 10,
         [Summary("hospital-bonus", "Score for a hit that hospitalized a fellow faction member (0 = off)")] double hospitalBonusScore = 0,
-        [Summary("assist-score-fraction", "Fraction of the total score that goes to assists, or static value if above 1")] double assistScoreFraction = 0.5)
+        [Summary("assist-score-fraction", "Fraction of the total score that goes to assists, or static value if above 1")] double assistScoreFraction = 0.5,
+        [Summary("outside-chain-saving-hit-score", "Score for an outside hit saving chain")] double outsideChainSavingHitScore = 6,
+        [Summary("saving-hit-second-threshold", "How many seconds remaining on chain for a hit to be saving")] int outsideChainSavingThreshold = 90)
         {
             // Discord only allows 3 seconds for the first reply, and fetching a war from Torn can take longer.
             // Acknowledge now, then send the table with FollowupAsync once it is ready.
@@ -50,7 +52,9 @@ namespace BetaTornBot.Modules.WarModule
                     factionTake,
                     assistWindowSeconds,
                     hospitalBonusScore,
-                    assistScoreFraction
+                    assistScoreFraction,
+                    outsideChainSavingHitScore,
+                    outsideChainSavingThreshold
                     );
 
                 if (target == CommandTarget.Discord)
@@ -62,20 +66,16 @@ namespace BetaTornBot.Modules.WarModule
                 }
                 else
                 {
-                    NumberFormatInfo inv = new()
-                    {
-                        NumberDecimalDigits = 0
-                    };
-
                     var html = WarPayHtml.Build(result, (decimal)totalCacheValue * 1_000_000_000, (decimal)factionTake, true);
-                    if(html.Count < 1)
+                    if (html.Count < 1)
                     {
                         await FollowupAsync("This really should happen, alert beta");
+                        return;
                     }
-                    foreach (var h in html)
-                    {
-                        await FollowupAsync(h);
-                    }
+
+                    // The whole page as one text file, ready to copy and paste.
+                    using var stream = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(html)));
+                    await FollowupWithFileAsync(stream, "war-pay.txt", "War pay HTML attached.");
                     return;
                 }
             }
@@ -163,6 +163,25 @@ namespace BetaTornBot.Modules.WarModule
                     await FollowupAsync(message);
             });
         }
+
+
+        [SlashCommand("final-payout", "Payout links from the last war pay calculation")]
+        public async Task FinalPayout()
+        {
+            await RunDeferredAsync(async () =>
+            {
+                var result = WarPayCalculator.LoadLastResult();
+                if (result is null)
+                {
+                    await FollowupAsync("No war pay has been calculated yet. Run /warpay first.");
+                    return;
+                }
+
+                foreach (var message in FinalPayoutFormatter.ToDiscordMessages(result))
+                    await FollowupAsync(message);
+            });
+        }
+
         // Discord only allows 3 seconds for a first reply and Torn can be slower than that, so every command
         // acknowledges first and then sends its result as a follow-up. Known failures become a short reply.
         private async Task RunDeferredAsync(Func<Task> work)

@@ -49,6 +49,8 @@ public static class WarPayCalculator
         int assistWindowSeconds,
         double hospitalBonusScore,
         double assistScoreFraction,
+        double outsideChainSavingHitScore,
+        int outsideChainSavingSecondsLeft,
         string databasePath = DefaultDatabasePath,
         CancellationToken cancellationToken = default)
     {
@@ -63,7 +65,10 @@ public static class WarPayCalculator
             BonusHitScore = bonusHitScore,
             AssistWindowSeconds = assistWindowSeconds,
             HospitalBonusScore = hospitalBonusScore,
-            AssistScoreFraction = assistScoreFraction
+            AssistScoreFraction = assistScoreFraction,
+            OutsideChainSavingSecondsLeft = outsideChainSavingSecondsLeft,
+            OutsideChainSavingHitScore = outsideChainSavingHitScore,
+
         };
         var settings = ToSettings(options, payoutPool);
 
@@ -128,7 +133,14 @@ public static class WarPayCalculator
             options.AssistWindowSeconds,
             payoutPool,
             options.HospitalBonusScore,
-            options.AssistScoreFraction);
+            options.AssistScoreFraction,
+            options.OutsideChainSavingHitScore,
+            options.OutsideChainSavingSecondsLeft);
+
+
+    /// <summary>The most recent saved war pay calculation, or null if none has been run yet.</summary>
+    public static WarPayResult? LoadLastResult(string databasePath = DefaultDatabasePath) =>
+        new WarPayStore(databasePath).TryLoadLatestResult();
 
     // The attack log of a war: the saved copy if there is one, otherwise from Torn (and then saved).
     private static async Task<List<Attack>> LoadAttacksAsync(
