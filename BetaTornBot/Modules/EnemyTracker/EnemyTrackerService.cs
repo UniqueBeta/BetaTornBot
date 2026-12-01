@@ -1,4 +1,5 @@
-﻿using System;
+﻿using BetaTornBot.Shared;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -21,14 +22,14 @@ public sealed class EnemyTrackerService : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
 
-    /// <param name="apiKey">Torn API key with faction access (to find the enemy and read their status).</param>
+    /// <param name="apiKey">Torn API key with faction access, only used to find our faction and its war. The enemy's members are read with the public key pool.</param>
     /// <param name="sendToChannel">Posts a message in a Discord channel: (channel id, text).</param>
     public EnemyTrackerService(
         string apiKey,
         Func<ulong, string, Task> sendToChannel,
         string databasePath = EnemyTrackerSettings.DefaultDatabasePath)
     {
-        _client = new EnemyClient(new HttpClient(), apiKey);
+        _client = new EnemyClient(new HttpClient(), apiKey, TornKeyPool.Public);
         _store = new EnemyListenStore(databasePath);
         _sendToChannel = sendToChannel;
     }
@@ -143,16 +144,18 @@ internal static class EnemyMessages
 {
     public static string For(EnemyEvent e)
     {
-        string name = $"**{e.Member.Name}** [{e.Member.Id}]";
+        // The name is the link to their profile. <...> around the address stops Discord adding a preview.
+        string profile = $"https://www.torn.com/profiles.php?XID={e.Member.Id}";
+        string name = $"[**{Escape(e.Member.Name)}**](<{profile}>) [{e.Member.Id}]";
         string attack = $"<https://www.torn.com/loader.php?sid=attack&user2ID={e.Member.Id}>";
 
         return e.Kind switch
         {
             EnemyEventKind.LeavingHospitalSoon =>
-                $"{name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
+                $"⏰ {name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
 
             EnemyEventKind.LeftHospitalEarly =>
-                $"{name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
+                $"💊 {name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
                 $"(a medical item, or a revive).\n{attack}",
 
             EnemyEventKind.FlewOutOfTorn =>
@@ -160,8 +163,25 @@ internal static class EnemyMessages
                 (e.Member.Destination.Length > 0 ? $" to {e.Member.Destination}" : "") +
                 (e.Seconds > 0 ? $", landing <t:{DateTimeOffset.UtcNow.ToUnixTimeSeconds() + e.Seconds}:R>." : "."),
 
+            EnemyEventKind.LandingInTornSoon =>
+                $"🛬 {name} lands back in Torn in about {Math.Max(0, e.Seconds)} seconds" +
+                (e.Member.Origin.Length > 0 ? $" (from {e.Member.Origin})" : "") + $".\n{attack}",
+
             _ => name,
         };
+    }
+
+    // Names like Babcia_Jaga would turn into italics, and brackets would break the link.
+    private static string Escape(string text)
+    {
+        var sb = new System.Text.StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (c is '\\' or '_' or '*' or '~' or '`' or '[' or ']' or '|' or '>')
+                sb.Append('\\');
+            sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     // 3:12, like the timers in Torn.

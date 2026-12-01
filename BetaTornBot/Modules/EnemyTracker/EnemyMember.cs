@@ -22,6 +22,22 @@ public sealed record EnemyMember(long Id, string Name, int Level, string State, 
         string.Equals(State, "Traveling", StringComparison.OrdinalIgnoreCase)
         && !Description.StartsWith("Returning", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>On a plane back to Torn ("Returning to Torn from Mexico").</summary>
+    public bool IsReturning =>
+        string.Equals(State, "Traveling", StringComparison.OrdinalIgnoreCase)
+        && Description.StartsWith("Returning", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Where they are flying back from, taken from "Returning to Torn from Mexico". Empty if it can't be read.</summary>
+    public string Origin
+    {
+        get
+        {
+            const string Marker = " from ";
+            int at = Description.LastIndexOf(Marker, StringComparison.OrdinalIgnoreCase);
+            return at < 0 ? "" : Description[(at + Marker.Length)..].Trim();
+        }
+    }
+
     /// <summary>Where they are flying to, taken from "Traveling to Mexico". Empty if it can't be read.</summary>
     public string Destination
     {

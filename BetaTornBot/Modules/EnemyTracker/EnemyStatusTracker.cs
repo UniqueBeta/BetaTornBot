@@ -14,21 +14,24 @@ public enum EnemyEventKind
 
     /// <summary>The enemy took a flight out of Torn.</summary>
     FlewOutOfTorn,
+
+    /// <summary>The enemy is about to land back in Torn (30 seconds or less to go).</summary>
+    LandingInTornSoon,
 }
 
-/// <param name="Seconds">For a warning: seconds until they leave. For an early exit: how many seconds early they left. For a flight: seconds until they land (0 if unknown).</param>
+/// <param name="Seconds">For a warning: seconds until they leave. For an early exit: how many seconds early they left. For a flight out: seconds until they land (0 if unknown). For a landing warning: seconds until they land.</param>
 public sealed record EnemyEvent(EnemyEventKind Kind, EnemyMember Member, long Seconds);
 
 /// <summary>
 /// Remembers what each enemy was doing at the last look and says when something worth a message happened:
-/// about to leave hospital, left hospital early, or flew out of Torn.
+/// about to leave hospital, left hospital early, flew out of Torn, or about to land back in Torn.
 /// No network and no Discord in here, so the rules are easy to read and change.
 /// </summary>
 internal sealed class EnemyStatusTracker
 {
     // What we saw last time: were they in hospital, until when, which hospital stay already got its warning,
-    // and were they already on a plane out of Torn.
-    private sealed record Seen(bool InHospital, long Until, long WarnedUntil, bool FlyingOut);
+    // were they already on a plane out of Torn, and which landing already got its warning.
+    private sealed record Seen(bool InHospital, long Until, long WarnedUntil, bool FlyingOut, long LandingWarnedUntil);
 
     private readonly Dictionary<long, Seen> _seen = new();
 
@@ -39,6 +42,7 @@ internal sealed class EnemyStatusTracker
 
         bool inHospital = member.IsInHospital && member.Until > now;
         long warnedUntil = before?.WarnedUntil ?? 0;
+        long landingWarnedUntil = before?.LandingWarnedUntil ?? 0;
         EnemyEvent? result = null;
 
         if (inHospital)
@@ -71,7 +75,21 @@ internal sealed class EnemyStatusTracker
             result = new EnemyEvent(EnemyEventKind.FlewOutOfTorn, member, secondsToLanding);
         }
 
-        _seen[member.Id] = new Seen(inHospital, inHospital ? member.Until : before?.Until ?? 0, warnedUntil, flyingOut);
+        // Rule 4: on the plane back to Torn, warn once per flight when 30 seconds or less are left.
+        if (result is null && member.IsReturning && member.Until > now)
+        {
+            long secondsLeft = member.Until - now;
+            bool alreadyWarned = Math.Abs(member.Until - landingWarnedUntil) <= EnemyTrackerSettings.SameStaySlackSeconds;
+
+            if (secondsLeft <= EnemyTrackerSettings.WarningSeconds && !alreadyWarned)
+            {
+                result = new EnemyEvent(EnemyEventKind.LandingInTornSoon, member, secondsLeft);
+                landingWarnedUntil = member.Until;
+            }
+        }
+
+        _seen[member.Id] = new Seen(
+            inHospital, inHospital ? member.Until : before?.Until ?? 0, warnedUntil, flyingOut, landingWarnedUntil);
         return result;
     }
 

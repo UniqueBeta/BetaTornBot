@@ -10,7 +10,9 @@ using System.Threading.Tasks;
 namespace BetaTornBot.Shared;
 
 internal readonly record struct WarWindow(long? WarId, long From, long To);
+
 internal sealed record RankedWarFaction(long Id, string Name);
+
 internal sealed record RankedWarInfo(long Id, long Start, long End, IReadOnlyList<RankedWarFaction> Factions);
 
 /// <summary>All communication with the Torn API lives here.</summary>
@@ -19,12 +21,21 @@ internal sealed class TornApiClient
     private const string BaseUrl = "https://api.torn.com/";
 
     private readonly HttpClient _http;
-    private readonly string _key;
+    private readonly string? _key;
+    private readonly TornKeyPool? _pool;
 
+    /// <summary>Every request uses this one key (staff commands that use ADMIN_KEY).</summary>
     public TornApiClient(HttpClient http, string apiKey)
     {
         _http = http;
         _key = apiKey;
+    }
+
+    /// <summary>Every request takes a key from the pool (commands anyone can use).</summary>
+    public TornApiClient(HttpClient http, TornKeyPool pool)
+    {
+        _http = http;
+        _pool = pool;
     }
 
     /// <summary>GET v2/faction/basic: the faction the API key belongs to.</summary>
@@ -40,10 +51,6 @@ internal sealed class TornApiClient
             throw new TornApiException("Unexpected response from faction/basic (no basic.id).", ex);
         }
     }
-
-
-
-
 
     /// <summary>
     /// GET v2/faction/rankedwars: start/end of the given war, or of the latest finished one when
@@ -120,7 +127,6 @@ internal sealed class TornApiClient
         return new WarWindow(ReadLong(war, "id"), start, now);
     }
 
-
     /// <summary>
     /// GET v2/faction/rankedwars: every ranked war with the names of both factions.
     /// A war with no end time (or End = 0) is one that hasn't finished.
@@ -174,6 +180,13 @@ internal sealed class TornApiClient
         return result;
     }
 
+    private static string ReadTextProperty(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object &&
+        e.TryGetProperty(name, out var v) &&
+        v.ValueKind == JsonValueKind.String
+            ? v.GetString() ?? ""
+            : "";
+
     /// <summary>GET v2/faction/attacks for the window, following the paging links until done.</summary>
     public async Task<List<Attack>> GetAttacksAsync(long from, long to, CancellationToken ct)
     {
@@ -209,34 +222,72 @@ internal sealed class TornApiClient
         return attacks.Values.ToList();
     }
 
-    private async Task<JsonElement> GetAsync(string pathAndQuery, CancellationToken ct)
+    /// <summary>
+    /// GET any Torn address, such as "v2/user/1/bounties" or "user/1?selections=discord", and return the JSON.
+    /// Retries twice when Torn says we are going too fast (HTTP 429 or error code 5); with a key pool each
+    /// attempt takes another key and the one Torn complained about rests for a minute.
+    /// </summary>
+    public async Task<JsonElement> GetAsync(string pathAndQuery, CancellationToken ct)
     {
         string sep = pathAndQuery.Contains('?') ? "&" : "?";
-        string url = $"{BaseUrl}{pathAndQuery}{sep}key={Uri.EscapeDataString(_key)}";
 
-        using var response = await _http.GetAsync(url, ct);
-        string body = await response.Content.ReadAsStringAsync(ct);
+        for (int attempt = 0; ; attempt++)
+        {
+            string key = _pool is not null ? await _pool.AcquireAsync(ct) : _key!;
+            string url = $"{BaseUrl}{pathAndQuery}{sep}key={Uri.EscapeDataString(key)}";
 
-        JsonDocument doc;
-        try
-        {
-            doc = JsonDocument.Parse(body);
-        }
-        catch (JsonException ex)
-        {
-            throw new TornApiException($"Torn API returned non-JSON (HTTP {(int)response.StatusCode}).", ex);
-        }
+            using var response = await _http.GetAsync(url, ct);
+            string body = await response.Content.ReadAsStringAsync(ct);
 
-        using (doc)
-        {
-            var root = doc.RootElement;
-            // Torn often reports errors with HTTP 200, so check the body first.
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error))
-                throw new TornApiException($"Torn API error: {error}");
-            if (!response.IsSuccessStatusCode)
-                throw new TornApiException($"Torn API returned HTTP {(int)response.StatusCode}.");
-            return root.Clone();
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(body);
+            }
+            catch (JsonException ex)
+            {
+                if ((int)response.StatusCode == 429 && attempt < 2)
+                {
+                    await TooFastAsync(key, 10, ct);
+                    continue;
+                }
+                throw new TornApiException($"Torn API returned non-JSON (HTTP {(int)response.StatusCode}).", ex);
+            }
+
+            using (doc)
+            {
+                var root = doc.RootElement;
+
+                // Torn often reports errors with HTTP 200, so check the body first.
+                if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error))
+                {
+                    int code = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var c) && c.TryGetInt32(out int parsed) ? parsed : 0;
+                    if (code == 5 && attempt < 2)
+                    {
+                        await TooFastAsync(key, 15, ct);
+                        continue;
+                    }
+                    throw new TornApiException($"Torn API error: {error}");
+                }
+
+                if ((int)response.StatusCode == 429 && attempt < 2)
+                {
+                    await TooFastAsync(key, 10, ct);
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                    throw new TornApiException($"Torn API returned HTTP {(int)response.StatusCode}.");
+
+                return root.Clone();
+            }
         }
+    }
+
+    // With a pool, rest that key and let the next attempt use another. With one key, all we can do is wait.
+    private async Task TooFastAsync(string key, int waitSeconds, CancellationToken ct)
+    {
+        if (_pool is not null) _pool.Cooldown(key);
+        else await Task.Delay(TimeSpan.FromSeconds(waitSeconds), ct);
     }
 
     // The "next" link can be absolute and may carry a key; turn it into a path+query without the key.
@@ -258,11 +309,4 @@ internal sealed class TornApiClient
         v.ValueKind == JsonValueKind.Number
             ? v.GetInt64()
             : null;
-
-    private static string ReadTextProperty(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object &&
-        e.TryGetProperty(name, out var v) &&
-        v.ValueKind == JsonValueKind.String
-            ? v.GetString() ?? ""
-            : "";
 }
