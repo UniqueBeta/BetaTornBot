@@ -21,14 +21,17 @@ internal static class PayoutCalculator
 
         double factionScore = totals.Sum(total => total.Score);
 
+        // Split the whole pool at once, so the payouts add up to it exactly.
+        long[] payouts = WarPayMath.SplitPool(payoutPool, totals.Select(total => total.Score).ToList());
+
         var players = totals
-            .Select(total => BuildPlayer(total, factionScore, payoutPool))
+            .Select((total, index) => BuildPlayer(total, factionScore, payouts[index]))
             .ToList();
 
         return new WarPayResult(players, WarPayMath.RoundDown(factionScore));
     }
 
-    private static PlayerWarPay BuildPlayer(PlayerTotal total, double factionScore, long payoutPool)
+    private static PlayerWarPay BuildPlayer(PlayerTotal total, double factionScore, long payout)
     {
         var hitterEntries = total.Entries.Where(entry => entry.Role == EntryRole.Hitter).ToList();
         var assisterEntries = total.Entries.Where(entry => entry.Role == EntryRole.Assister).ToList();
@@ -50,7 +53,7 @@ internal static class PayoutCalculator
             UnsplitScore = WarPayMath.RoundDown(hitterEntries.Sum(entry => entry.HitValue)),
             Score = WarPayMath.RoundDown(total.Score),
             SharePercent = WarPayMath.SharePercent(total.Score, factionScore),
-            Payout = WarPayMath.Payout(payoutPool, total.Score, factionScore),
+            Payout = payout,
         };
     }
 

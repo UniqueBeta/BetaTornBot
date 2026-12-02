@@ -66,13 +66,21 @@ namespace BetaTornBot.Modules.WarModule
                 }
                 else
                 {
-                    var html = WarPayHtml.Build(result, (decimal)totalCacheValue * 1_000_000_000, (decimal)factionTake, true);
-                    if (html.Count < 1)
-                    {
-                        await FollowupAsync("This really should happen, alert beta");
-                        return;
-                    }
+                    var settings = new List<KeyValuePair<string, string>>
+{
+                    new("Total cache value", $"${(decimal)totalCacheValue * 1_000_000_000:N0}"),
+                    new("Faction take", $"{factionTake}%"),
+                    new("Bonus hit score", bonusHitScore.ToString()),
+                    new("Outside hit score", outsideHitScore.ToString()),
+                    new("Outside hit chain threshold", outsideChainThreshold.ToString()),
+                    new("Outside chain saving hit score", outsideChainSavingHitScore.ToString()),
+                    new("Saving hit seconds left", outsideChainSavingThreshold.ToString()),
+                    new("Hospital bonus", hospitalBonusScore.ToString()),
+                    new("Assist window (seconds)", assistWindowSeconds.ToString()),
+                    new("Assist score fraction", assistScoreFraction.ToString()),
+                };
 
+                    var html = WarPayHtml.Build(result, (decimal)totalCacheValue * 1_000_000_000, (decimal)factionTake, true, settings: settings);
                     // The whole page as one text file, ready to copy and paste.
                     using var stream = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(html)));
                     await FollowupWithFileAsync(stream, "war-pay.txt", "War pay HTML attached.");

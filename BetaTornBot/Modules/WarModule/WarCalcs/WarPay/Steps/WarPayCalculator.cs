@@ -82,7 +82,8 @@ public static class WarPayCalculator
 
         // 2. Already calculated with exactly these settings? Then there is nothing to do.
         var saved = store.TryLoadResult(warId, factionId, settings);
-        if (saved is not null) {
+        if (saved is not null)
+        {
             Console.WriteLine("WTF????????");
             return saved;
         }
@@ -116,8 +117,9 @@ public static class WarPayCalculator
     // What is left to pay out to the members once the faction has taken its cut.
     private static long CalculatePayoutPool(double totalCacheValue, double factionTake)
     {
-        double membersShare = 1 - (factionTake / 100);   // a take of 20 leaves 0.80 for the members
-        long payoutPool = (long)(totalCacheValue * CacheValueUnit * membersShare);
+        // Decimal keeps this exact: a 20% take of 1 billion is 800,000,000, not 799,999,999.
+        decimal pool = (decimal)totalCacheValue * (decimal)CacheValueUnit * (100m - (decimal)factionTake) / 100m;
+        long payoutPool = (long)Math.Floor(pool);
 
         if (payoutPool < 0)
             throw new ArgumentOutOfRangeException(nameof(payoutPool), "The payout pool can't be negative.");
