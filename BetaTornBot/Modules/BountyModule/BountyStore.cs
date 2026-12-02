@@ -19,7 +19,10 @@ public sealed record BountyRequest(
     string? TakenJob,      // "bounty" or "attack": which button they pressed
     string? CloseReason,   // null while running; else "ended" (/endearly), "covered" or "expired"
     ulong ChannelId,
-    ulong MessageId)
+    ulong MessageId,
+    long TakenAt,            // when the current person took it (unix seconds)
+    long ClaimHospitalEnd,   // the hospital end at that moment, to see if it grew
+    int ClaimBountyCount)    // the bounty count at that moment, to see if it grew
 {
     public bool Ended => CloseReason is not null;
     public bool IsOpen => TakenBy is null && CloseReason is null;
@@ -45,13 +48,18 @@ CREATE TABLE IF NOT EXISTS bounty_requests (
     ended            INTEGER NOT NULL DEFAULT 0,
     channel_id       INTEGER NOT NULL DEFAULT 0,
     message_id       INTEGER NOT NULL DEFAULT 0,
-    close_reason     TEXT
+    close_reason     TEXT,
+    taken_at            INTEGER NOT NULL DEFAULT 0,
+    claim_hospital_end  INTEGER NOT NULL DEFAULT 0,
+    claim_bounty_count  INTEGER NOT NULL DEFAULT 0,
+    claim_checked       INTEGER NOT NULL DEFAULT 0
 );
 ";
 
     private const string Columns =
         "id, discord_user_id, torn_id, torn_name, hospital_end, wanted_end, expected_out, bounty_count, " +
-        "taken_by, taken_by_name, taken_job, close_reason, channel_id, message_id";
+        "taken_by, taken_by_name, taken_job, close_reason, channel_id, message_id, " +
+        "taken_at, claim_hospital_end, claim_bounty_count";
 
     private readonly string _path;
 
@@ -118,7 +126,10 @@ SELECT last_insert_rowid();";
         reader.IsDBNull(10) ? null : reader.GetString(10),
         reader.IsDBNull(11) ? null : reader.GetString(11),
         (ulong)reader.GetInt64(12),
-        (ulong)reader.GetInt64(13));
+        (ulong)reader.GetInt64(13),
+        reader.GetInt64(14),
+        reader.GetInt64(15),
+        (int)reader.GetInt64(16));
 
     /// <summary>Remembers which Discord message shows this request, so /endearly can edit it.</summary>
     public void SetMessage(long id, ulong channelId, ulong messageId)
@@ -202,6 +213,50 @@ WHERE id = $id AND ended = 0";
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Taken requests whose person has had long enough to finish, and who haven't been checked yet.</summary>
+    public System.Collections.Generic.List<BountyRequest> ListClaimsDue(long now, long delaySeconds)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $@"SELECT {Columns} FROM bounty_requests
+WHERE ended = 0 AND taken_by IS NOT NULL AND claim_checked = 0 AND taken_at + $delay <= $now";
+        cmd.Parameters.AddWithValue("$delay", delaySeconds);
+        cmd.Parameters.AddWithValue("$now", now);
+
+        var list = new System.Collections.Generic.List<BountyRequest>();
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) list.Add(Read(reader));
+        return list;
+    }
+
+    /// <summary>The person finished (or can't be checked): don't look at this claim again.</summary>
+    public void MarkClaimChecked(long id, ulong userId)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE bounty_requests SET claim_checked = 1 WHERE id = $id AND taken_by = $user";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$user", (long)userId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Takes the request back from a person who didn't finish, so it is open again.
+    /// Only works if that same person still holds it.
+    /// </summary>
+    public bool Release(long id, ulong userId)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"
+UPDATE bounty_requests
+SET taken_by = NULL, taken_by_name = NULL, taken_job = NULL, taken_at = 0, claim_checked = 0
+WHERE id = $id AND taken_by = $user AND ended = 0";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$user", (long)userId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
     /// <summary>
     /// Gives the request to a person, but only if nobody has taken it and it hasn't ended. The check and the
     /// save are one statement, so two people clicking at the same moment can't both get it.
@@ -217,8 +272,10 @@ WHERE id = $id AND ended = 0";
         using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
 UPDATE bounty_requests
-SET taken_by = $user, taken_by_name = $name, taken_job = $job
+SET taken_by = $user, taken_by_name = $name, taken_job = $job,
+    taken_at = $now, claim_hospital_end = hospital_end, claim_bounty_count = bounty_count, claim_checked = 0
 WHERE id = $id AND taken_by IS NULL AND ended = 0";
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         cmd.Parameters.AddWithValue("$user", (long)userId);
         cmd.Parameters.AddWithValue("$name", userName);
         cmd.Parameters.AddWithValue("$job", job);
@@ -262,6 +319,10 @@ WHERE id = $id AND taken_by IS NULL AND ended = 0";
             command.CommandText = Schema;
             command.ExecuteNonQuery();
             EnsureColumn(connection, "close_reason", "TEXT");
+            EnsureColumn(connection, "taken_at", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "claim_hospital_end", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "claim_bounty_count", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "claim_checked", "INTEGER NOT NULL DEFAULT 0");
             return connection;
         }
         catch

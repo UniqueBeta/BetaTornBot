@@ -16,13 +16,71 @@ internal sealed class BountyWatcher
     private readonly BountyStore _store;
     private readonly BountyClient _client;
     private readonly Func<BountyRequest, Task> _changed;
+    private readonly Func<BountyRequest, Task> _claimFailed;
 
     /// <param name="changed">Called with the new state whenever a request changed or closed, so its message can be edited.</param>
-    public BountyWatcher(BountyStore store, BountyClient client, Func<BountyRequest, Task> changed)
+    /// <param name="claimFailed">Called with the request as it was (still showing who took it) when that person didn't finish.</param>
+    public BountyWatcher(
+        BountyStore store, BountyClient client, Func<BountyRequest, Task> changed, Func<BountyRequest, Task> claimFailed)
     {
         _store = store;
         _client = client;
         _changed = changed;
+        _claimFailed = claimFailed;
+    }
+
+    /// <summary>
+    /// Looks at requests that someone took at least <see cref="BountySettings.ClaimCheckDelay"/> ago and checks they did it.
+    /// If not, the request goes back to being open for anyone.
+    /// </summary>
+    public async Task CheckClaimsAsync(CancellationToken ct)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        foreach (var request in _store.ListClaimsDue(now, (long)BountySettings.ClaimCheckDelay.TotalSeconds))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (request.TakenBy is not ulong takenBy || request.TakenJob is null) continue;
+
+            try
+            {
+                var player = await _client.GetPlayerAsync(request.TornId, ct);
+                long until = player.IsInHospital && player.Until > now ? player.Until : 0;
+
+                // Only the bounty job needs the bounty list.
+                int count = request.ClaimBountyCount;
+                if (request.TakenJob == "bounty")
+                {
+                    var bounties = await _client.GetBountiesAsync(request.TornId, ct);
+                    count = BountyAssessor.CountQualifying(bounties, now);
+                }
+
+                if (BountyAssessor.ClaimCompleted(request.TakenJob, request.ClaimHospitalEnd, request.ClaimBountyCount, until, count))
+                {
+                    _store.MarkClaimChecked(request.Id, takenBy);
+                    continue;
+                }
+
+                // They didn't do it: back to the start.
+                if (_store.Release(request.Id, takenBy))
+                {
+                    await _claimFailed(request);
+                    await _changed(request with
+                    {
+                        TakenBy = null,
+                        TakenByName = null,
+                        TakenJob = null,
+                        TakenAt = 0,
+                    });
+                }
+            }
+            catch (Exception ex) when (ex is TornApiException or HttpRequestException)
+            {
+                // Torn didn't answer. Try again on the next round, but don't hold the request forever.
+                if (now - request.TakenAt > BountySettings.ClaimCheckDelay.TotalSeconds + BountySettings.ClaimGiveUp.TotalSeconds)
+                    _store.MarkClaimChecked(request.Id, takenBy);
+            }
+        }
     }
 
     /// <summary>One pass over all running requests.</summary>

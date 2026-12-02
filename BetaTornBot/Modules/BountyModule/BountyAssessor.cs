@@ -38,4 +38,19 @@ internal static class BountyAssessor
         long expectedOut = hospitalEnd + bountyCount * BountySettings.HoursPerBounty * 3600L;
         return new BountyAssessment(hospitalEnd, bountyCount, expectedOut, wantedEnd);
     }
+
+    /// <summary>
+    /// Did the person who took a request do what they chose?
+    /// A bounty counts if there are more qualifying bounties than when they took it (or the hospital time
+    /// grew because it was already claimed). An attack counts if the player is now in hospital longer than before.
+    /// </summary>
+    /// <param name="currentHospitalUntil">When their hospital stay ends now, or 0 if they are not in hospital.</param>
+    public static bool ClaimCompleted(
+        string job, long claimHospitalEnd, int claimBountyCount, long currentHospitalUntil, int currentBountyCount)
+    {
+        bool hospitalGrew = currentHospitalUntil > claimHospitalEnd;
+        return job == "bounty"
+            ? currentBountyCount > claimBountyCount || hospitalGrew
+            : hospitalGrew;
+    }
 }

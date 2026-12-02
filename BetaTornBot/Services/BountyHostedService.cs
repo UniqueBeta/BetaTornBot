@@ -38,13 +38,24 @@ public sealed class BountyHostedService : BackgroundService
         var watcher = new BountyWatcher(
             new BountyStore(),
             new BountyClient(new HttpClient(), TornKeyPool.Public),
-            OnChangedAsync);
+            OnChangedAsync,
+            OnClaimFailedAsync);
+
+        var nextFullCheck = DateTimeOffset.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await watcher.CheckAllAsync(stoppingToken);
+                // Claims are looked at often, because a person has only 30 seconds to finish.
+                await watcher.CheckClaimsAsync(stoppingToken);
+
+                // The full recheck of every running request is slower.
+                if (DateTimeOffset.UtcNow >= nextFullCheck)
+                {
+                    await watcher.CheckAllAsync(stoppingToken);
+                    nextFullCheck = DateTimeOffset.UtcNow + BountySettings.CheckInterval;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -57,12 +68,31 @@ public sealed class BountyHostedService : BackgroundService
 
             try
             {
-                await Task.Delay(BountySettings.CheckInterval, stoppingToken);
+                await Task.Delay(BountySettings.ClaimPollInterval, stoppingToken);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
+        }
+    }
+
+    // "(user) failed to complete request": posted in the channel, and the request is open again.
+    private async Task OnClaimFailedAsync(BountyRequest request)
+    {
+        try
+        {
+            if (request.TakenBy is null || await _client.GetChannelAsync(request.ChannelId) is not IMessageChannel channel)
+                return;
+
+            string job = request.TakenJob == "bounty" ? "bounty" : "attack";
+            await channel.SendMessageAsync(
+                $"<@{request.TakenBy}> failed to complete request: {job} on {request.TornName}. It is open again.",
+                allowedMentions: new AllowedMentions { UserIds = { request.TakenBy.Value } });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't post the failed-request note for bounty request {Id}.", request.Id);
         }
     }
 

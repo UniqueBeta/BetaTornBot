@@ -222,9 +222,11 @@ namespace BetaTornBot.Modules.BountyModule
         }
 
         // Only the person who clicked sees this, because a button can't open a link by itself.
-        public static string Instructions(BountyRequest r, string job) => job == "bounty"
-            ? $"Place a bounty of at least ${BountySettings.MinReward:N0} here: <https://www.torn.com/bounties.php?p=add&XID={r.TornId}>"
-            : $"Attack them here: <https://www.torn.com/loader.php?sid=attack&user2ID={r.TornId}>";
+        public static string Instructions(BountyRequest r, string job) =>
+            (job == "bounty"
+                ? $"Place a bounty of at least ${BountySettings.MinReward:N0} here: <https://www.torn.com/bounties.php?p=add&XID={r.TornId}>"
+                : $"Attack them here: <https://www.torn.com/loader.php?sid=attack&user2ID={r.TornId}>")
+            + $"\nIt is checked {BountySettings.ClaimCheckDelay.TotalSeconds:0} seconds from now. If it isn't done, it goes back to the channel.";
 
         private static string Taken(string? name)
         {
