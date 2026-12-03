@@ -35,7 +35,8 @@ namespace BetaTornBot.Modules.WarModule
         [Summary("hospital-bonus", "Score for a hit that hospitalized a fellow faction member (0 = off)")] double hospitalBonusScore = 0,
         [Summary("assist-score-fraction", "Fraction of the total score that goes to assists, or static value if above 1")] double assistScoreFraction = 0.5,
         [Summary("outside-chain-saving-hit-score", "Score for an outside hit saving chain")] double outsideChainSavingHitScore = 6,
-        [Summary("saving-hit-second-threshold", "How many seconds remaining on chain for a hit to be saving")] int outsideChainSavingThreshold = 90)
+        [Summary("saving-hit-second-threshold", "How many seconds remaining on chain for a hit to be saving")] int outsideChainSavingThreshold = 90,
+        [Summary("max-score", "Cap on any one member's score (0 = no cap)")] double maxScore = 0)
         {
             // Discord only allows 3 seconds for the first reply, and fetching a war from Torn can take longer.
             // Acknowledge now, then send the table with FollowupAsync once it is ready.
@@ -54,7 +55,8 @@ namespace BetaTornBot.Modules.WarModule
                     hospitalBonusScore,
                     assistScoreFraction,
                     outsideChainSavingHitScore,
-                    outsideChainSavingThreshold
+                    outsideChainSavingThreshold,
+                    maxScore
                     );
 
                 if (target == CommandTarget.Discord)
@@ -67,19 +69,19 @@ namespace BetaTornBot.Modules.WarModule
                 else
                 {
                     var settings = new List<KeyValuePair<string, string>>
-{
-                    new("Total cache value", $"${(decimal)totalCacheValue * 1_000_000_000:N0}"),
-                    new("Faction take", $"{factionTake}%"),
-                    new("Bonus hit score", bonusHitScore.ToString()),
-                    new("Outside hit score", outsideHitScore.ToString()),
-                    new("Outside hit chain threshold", outsideChainThreshold.ToString()),
-                    new("Outside chain saving hit score", outsideChainSavingHitScore.ToString()),
-                    new("Saving hit seconds left", outsideChainSavingThreshold.ToString()),
-                    new("Hospital bonus", hospitalBonusScore.ToString()),
-                    new("Assist window (seconds)", assistWindowSeconds.ToString()),
-                    new("Assist score fraction", assistScoreFraction.ToString()),
-                };
-
+                    {
+                        new("Total cache value", $"${(decimal)totalCacheValue * 1_000_000_000:N0}"),
+                        new("Faction take", $"{factionTake}%"),
+                        new("Bonus hit score", bonusHitScore.ToString()),
+                        new("Outside hit score", outsideHitScore.ToString()),
+                        new("Outside hit chain threshold", outsideChainThreshold.ToString()),
+                        new("Outside chain saving hit score", outsideChainSavingHitScore.ToString()),
+                        new("Saving hit seconds left", outsideChainSavingThreshold.ToString()),
+                        new("Hospital bonus", hospitalBonusScore.ToString()),
+                        new("Assist window (seconds)", assistWindowSeconds.ToString()),
+                        new("Assist score fraction", assistScoreFraction.ToString()),
+                        new("Max score per member", maxScore > 0 ? maxScore.ToString() : "none"),
+                    };
                     var html = WarPayHtml.Build(result, (decimal)totalCacheValue * 1_000_000_000, (decimal)factionTake, true, settings: settings);
                     // The whole page as one text file, ready to copy and paste.
                     using var stream = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(html)));
