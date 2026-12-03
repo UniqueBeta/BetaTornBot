@@ -22,26 +22,20 @@ public static class WarPayHtml
     private const string GoldDark = "#c49a45";
 
     private const string OuterOpen =
-        "<div style='max-width:750px;margin:15px auto;padding:20px;background:" + Bg +
+        "<div style='max-width:750px;margin:15px auto;padding:12px;box-sizing:border-box;background:" + Bg +
         ";border:1px solid " + Border + ";border-radius:8px;color:#ddd;font-family:Arial,sans-serif'>";
 
-    // Column widths in percent (they add up to 100): name, War, Bonus, Out, Asst, Hosp, Save, score, pay.
-    private static readonly int[] W = { 19, 7, 8, 7, 7, 7, 7, 13, 25 };
+    // Each member takes two lines so it fits a phone: name, score and pay on the first, the hit counts on the second.
+    private static readonly string[] StatNames = { "WAR", "BONUS", "OUT", "ASST", "HOSP", "SAVE" };
 
     // Member panel opening + title + column headers (all divs, no tables)
     private static readonly string MemberStart =
-        "<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:10px'>" +
+        "<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:8px'>" +
         "<div style='text-align:center;font-size:13px;font-weight:bold;letter-spacing:2px;color:" + Gold + ";padding:10px 0 15px 0'>MEMBER PAYOUTS</div>" +
-        "<div style='background:" + HeaderRow + ";padding:12px 8px;border-bottom:2px solid " + GoldDark + ";font-size:0'>" +
-        HeaderCell("NAME", 0, false) +
-        HeaderCell("WAR", 1, true) +
-        HeaderCell("BONUS", 2, true) +
-        HeaderCell("OUT", 3, true) +
-        HeaderCell("ASST", 4, true) +
-        HeaderCell("HOSP", 5, true) +
-        HeaderCell("SAVE", 6, true) +
-        HeaderCell("SCORE", 7, true) +
-        HeaderCell("PAY", 8, true) +
+        "<div style='background:" + HeaderRow + ";padding:10px 8px;border-bottom:2px solid " + GoldDark + ";font-size:0'>" +
+        Cell("NAME", 36, "12px", "font-weight:bold;color:" + Gold) +
+        Cell("SCORE", 22, "12px", "font-weight:bold;color:" + Gold + ";text-align:right") +
+        Cell("PAY", 42, "12px", "font-weight:bold;color:" + Gold + ";text-align:right") +
         "</div>";
 
     private const string MemberEnd = "</div>";   // member panel
@@ -80,30 +74,21 @@ public static class WarPayHtml
 
             pieces.Add(
                 "<div style='background:" + bg + ";padding:10px 8px;" + border + "font-size:0'>" +
-                Cell(Enc(p.Name), W[0], "13px", "") +
-                Num(p.WarHits, 1) +
-                Num(p.BonusHits, 2) +
-                Num(p.OutsideHits, 3) +
-                Num(p.AssistHits, 4) +
-                Num(p.HospitalHits, 5) +
-                Num(p.ChainSavingHits, 6) +
-                Cell(p.Score.ToString("N0", inv), W[7], "13px", "text-align:right") +
-                Cell("$" + p.Payout.ToString("N0", inv), W[8], "13px", "text-align:right;color:" + Gold) +
+                Cell(Enc(p.Name), 36, "13px", "word-break:break-word") +
+                Cell(p.Score.ToString("N0", inv), 22, "13px", "text-align:right") +
+                Cell("$" + p.Payout.ToString("N0", inv), 42, "13px", "text-align:right;color:" + Gold) +
+                Stats(p.WarHits, p.BonusHits, p.OutsideHits, p.AssistHits, p.HospitalHits, p.ChainSavingHits) +
                 "</div>");
         }
 
         // Total row, the same as the last row of the Discord table.
         pieces.Add(
-            "<div style='background:" + HeaderRow + ";padding:12px 8px;border-top:2px solid " + GoldDark + ";font-size:0;font-weight:bold'>" +
-            Cell("TOTAL", W[0], "13px", "color:" + Gold) +
-            Num(players.Sum(x => x.WarHits), 1) +
-            Num(players.Sum(x => x.BonusHits), 2) +
-            Num(players.Sum(x => x.OutsideHits), 3) +
-            Num(players.Sum(x => x.AssistHits), 4) +
-            Num(players.Sum(x => x.HospitalHits), 5) +
-            Num(players.Sum(x => x.ChainSavingHits), 6) +
-            Cell(result.TotalScore.ToString("N0", inv), W[7], "13px", "text-align:right") +
-            Cell("$" + players.Sum(x => x.Payout).ToString("N0", inv), W[8], "13px", "text-align:right;color:" + Gold) +
+            "<div style='background:" + HeaderRow + ";padding:10px 8px;border-top:2px solid " + GoldDark + ";font-size:0;font-weight:bold'>" +
+            Cell("TOTAL", 36, "13px", "color:" + Gold) +
+            Cell(result.TotalScore.ToString("N0", inv), 22, "13px", "text-align:right") +
+            Cell("$" + players.Sum(x => x.Payout).ToString("N0", inv), 42, "13px", "text-align:right;color:" + Gold) +
+            Stats(players.Sum(x => x.WarHits), players.Sum(x => x.BonusHits), players.Sum(x => x.OutsideHits),
+                  players.Sum(x => x.AssistHits), players.Sum(x => x.HospitalHits), players.Sum(x => x.ChainSavingHits)) +
             "</div>");
 
         pieces.Add(MemberEnd);
@@ -145,7 +130,7 @@ public static class WarPayHtml
     private static string SettingsBlock(IReadOnlyList<KeyValuePair<string, string>> settings)
     {
         var sb = new StringBuilder();
-        sb.Append("<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:15px;margin-top:25px'>");
+        sb.Append("<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:12px;margin-top:20px'>");
         sb.Append("<div style='text-align:center;font-size:13px;font-weight:bold;letter-spacing:2px;color:" + Gold + ";padding:0 0 15px 0'>SETTINGS USED</div>");
         for (int i = 0; i < settings.Count; i++)
         {
@@ -159,16 +144,24 @@ public static class WarPayHtml
         return sb.ToString();
     }
 
-    private static string HeaderCell(string text, int column, bool right) =>
-        Cell(text, W[column], "13px", "font-weight:bold;color:" + Gold + (right ? ";text-align:right" : ""));
-
-    private static string Num(int value, int column) =>
-        Cell(value.ToString(inv), W[column], "13px", "text-align:right");
+    // The six hit counts as a second line: a small label over each number.
+    private static string Stats(params int[] values)
+    {
+        var sb = new StringBuilder("<div style='font-size:0;margin-top:6px'>");
+        for (int i = 0; i < StatNames.Length; i++)
+        {
+            sb.Append("<div style='display:inline-block;width:16.66%;text-align:center;vertical-align:top'>" +
+                      "<div style='font-size:10px;color:#999;letter-spacing:1px'>" + StatNames[i] + "</div>" +
+                      "<div style='font-size:13px;color:#ddd'>" + values[i].ToString(inv) + "</div></div>");
+        }
+        sb.Append("</div>");
+        return sb.ToString();
+    }
 
     private static string SummaryBlock(decimal cache, decimal take, decimal pool)
     {
         var sb = new StringBuilder();
-        sb.Append("<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:15px;margin-bottom:25px'>");
+        sb.Append("<div style='background:" + Panel + ";border:1px solid " + Border + ";border-radius:5px;padding:12px;margin-bottom:20px'>");
         sb.Append("<div style='text-align:center;font-size:13px;font-weight:bold;letter-spacing:2px;color:" + Gold + ";padding:0 0 15px 0'>WAR PAYOUT SUMMARY</div>");
         sb.Append(SummaryRow("Total Cache Value", "$" + cache.ToString("N0", inv), false));
         sb.Append(SummaryRow("Faction Take", take.ToString("0.##", inv) + "%", false));

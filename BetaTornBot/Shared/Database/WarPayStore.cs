@@ -16,7 +16,8 @@ internal sealed record WarSettings(
     double HospitalBonusScore,
     double AssistScoreFraction,
     double OutsideChainSavingHitScore,
-    int OutsideChainSavingSecondsLeft);
+    int OutsideChainSavingSecondsLeft,
+    double MaxScore);
 
 /// <summary>Saves and loads wars, attacks and results. All the write/read SQL lives here.</summary>
 internal sealed class WarPayStore
@@ -45,7 +46,8 @@ SELECT w.start_time, w.end_time, w.attack_count,
        r.outside_chain_threshold, r.outside_hit_score, r.bonus_hit_score,
        r.assist_window_seconds, r.total_cache_value, r.total_score,
        r.hospital_bonus_score, r.assist_score_fraction,
-       r.outside_chain_saving_hit_score, r.outside_chain_saving_seconds_left
+       r.outside_chain_saving_hit_score, r.outside_chain_saving_seconds_left,
+       r.max_score
 FROM wars w
 JOIN war_results r ON r.war_id = w.id
 WHERE w.id = $id AND w.faction_id = $faction";
@@ -67,7 +69,8 @@ WHERE w.id = $id AND w.faction_id = $faction";
                 HospitalBonusScore: reader.GetDouble(9),
                 AssistScoreFraction: reader.GetDouble(10),
                 OutsideChainSavingHitScore: reader.GetDouble(11),
-                OutsideChainSavingSecondsLeft: (int)reader.GetInt64(12));
+                OutsideChainSavingSecondsLeft: (int)reader.GetInt64(12),
+                MaxScore: reader.GetDouble(13));
             totalScore = reader.GetInt64(8);
         }
 
@@ -231,10 +234,10 @@ VALUES
 INSERT OR REPLACE INTO war_results
     (war_id, outside_chain_threshold, outside_hit_score, bonus_hit_score,
      assist_window_seconds, total_cache_value, total_score, calculated_at, hospital_bonus_score, assist_score_fraction,
-     outside_chain_saving_hit_score, outside_chain_saving_seconds_left)
+     outside_chain_saving_hit_score, outside_chain_saving_seconds_left, max_score)
 VALUES
     ($id, $threshold, $outside, $bonus, $assistWindow, $cache, $total, $now, $hospital, $assistFraction,
-     $chainSavingScore, $chainSavingSeconds)"))
+     $chainSavingScore, $chainSavingSeconds, $maxScore)"))
         {
             cmd.Parameters.AddWithValue("$id", warId);
             cmd.Parameters.AddWithValue("$threshold", settings.OutsideChainThreshold);
@@ -248,6 +251,7 @@ VALUES
             cmd.Parameters.AddWithValue("$assistFraction", settings.AssistScoreFraction);
             cmd.Parameters.AddWithValue("$chainSavingScore", settings.OutsideChainSavingHitScore);
             cmd.Parameters.AddWithValue("$chainSavingSeconds", settings.OutsideChainSavingSecondsLeft);
+            cmd.Parameters.AddWithValue("$maxScore", settings.MaxScore);
             cmd.ExecuteNonQuery();
         }
 
@@ -299,7 +303,7 @@ VALUES
         tx.Commit();
     }
 
-        /// <summary>The most recently calculated result, whatever settings it used. Null if nothing is saved yet.</summary>
+    /// <summary>The most recently calculated result, whatever settings it used. Null if nothing is saved yet.</summary>
     public WarPayResult? TryLoadLatestResult()
     {
         using var conn = WarPayDatabase.Open(_path);

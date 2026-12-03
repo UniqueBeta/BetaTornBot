@@ -37,6 +37,6 @@ internal static class WarPayEngine
         scoreSheet.AddRange(HospitalBonus.Entries(ourAttacks, factionId, options.HospitalBonusScore));
 
         // 6. Add it up per member: scores, shares and payouts (PayoutCalculator.cs).
-        return PayoutCalculator.Build(scoreSheet, payoutPool);
+        return PayoutCalculator.Build(scoreSheet, payoutPool, options.MaxScore);
     }
 }

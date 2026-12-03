@@ -51,6 +51,7 @@ public static class WarPayCalculator
         double assistScoreFraction,
         double outsideChainSavingHitScore,
         int outsideChainSavingSecondsLeft,
+        double maxScore = 0,
         string databasePath = DefaultDatabasePath,
         CancellationToken cancellationToken = default)
     {
@@ -68,7 +69,7 @@ public static class WarPayCalculator
             AssistScoreFraction = assistScoreFraction,
             OutsideChainSavingSecondsLeft = outsideChainSavingSecondsLeft,
             OutsideChainSavingHitScore = outsideChainSavingHitScore,
-
+            MaxScore = maxScore,
         };
         var settings = ToSettings(options, payoutPool);
 
@@ -84,7 +85,6 @@ public static class WarPayCalculator
         var saved = store.TryLoadResult(warId, factionId, settings);
         if (saved is not null)
         {
-            Console.WriteLine("WTF????????");
             return saved;
         }
 
@@ -137,7 +137,8 @@ public static class WarPayCalculator
             options.HospitalBonusScore,
             options.AssistScoreFraction,
             options.OutsideChainSavingHitScore,
-            options.OutsideChainSavingSecondsLeft);
+            options.OutsideChainSavingSecondsLeft,
+            options.MaxScore);
 
 
     /// <summary>The most recent saved war pay calculation, or null if none has been run yet.</summary>

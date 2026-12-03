@@ -39,7 +39,7 @@ internal sealed record WarPayOptions
     public int OutsideChainThreshold { get; init; } = 50;
 
     /// <summary>Extra score for a scoring hit that hospitalised a member of our faction. 0 turns it off.</summary>
-    public double HospitalBonusScore { get; init; } = 0;
+    public double HospitalBonusScore { get; init; } = 2;
 
     /// <summary>
     /// An assist counts for a hit if it was made on the same target and finished no more than this
@@ -57,6 +57,9 @@ internal sealed record WarPayOptions
 
     /// <summary>Score for an outside hit that comes more than OutsideMinGapMinutes after the previous chain hit.</summary>
     public double OutsideChainSavingHitScore { get; init; } = 6;
+
+    /// <summary>The most score any one member can end up with. 0 turns the cap off. Members can still score less.</summary>
+    public double MaxScore { get; init; } = 0;
 
     //the following two values probably shouldnt be kept here as theyre static constant, but oh well
 }

@@ -1,4 +1,5 @@
 ﻿using BetaTornBot.Modules.WarModule.WarCalcs.WarPay;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,11 +11,12 @@ internal static class PayoutCalculator
     // One member's entries and their exact (unrounded) score.
     private sealed record PlayerTotal(long PlayerId, IReadOnlyList<ScoreEntry> Entries, double Score);
 
-    public static WarPayResult Build(IReadOnlyList<ScoreEntry> entries, long payoutPool)
+    /// <param name="maxScore">Caps each member's score at this value (0 = no cap). Members can still score lower.</param>
+    public static WarPayResult Build(IReadOnlyList<ScoreEntry> entries, long payoutPool, double maxScore = 0)
     {
         var totals = entries
             .GroupBy(entry => entry.PlayerId)
-            .Select(group => new PlayerTotal(group.Key, group.ToList(), group.Sum(entry => entry.Amount)))
+            .Select(group => new PlayerTotal(group.Key, group.ToList(), Capped(group.Sum(entry => entry.Amount), maxScore)))
             .OrderByDescending(total => total.Score)
             .ThenBy(total => total.PlayerId)
             .ToList();
@@ -30,6 +32,10 @@ internal static class PayoutCalculator
 
         return new WarPayResult(players, WarPayMath.RoundDown(factionScore));
     }
+
+    // A cap of 0 (or less) means no cap.
+    private static double Capped(double score, double maxScore) =>
+        maxScore > 0 ? Math.Min(score, maxScore) : score;
 
     private static PlayerWarPay BuildPlayer(PlayerTotal total, double factionScore, long payout)
     {
