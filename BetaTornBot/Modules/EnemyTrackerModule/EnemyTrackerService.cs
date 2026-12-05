@@ -147,24 +147,24 @@ internal static class EnemyMessages
         // The name is the link to their profile. <...> around the address stops Discord adding a preview.
         string profile = $"https://www.torn.com/profiles.php?XID={e.Member.Id}";
         string name = $"[**{Escape(e.Member.Name)}**](<{profile}>) [{e.Member.Id}]";
-        string attack = $"<https://www.torn.com/loader.php?sid=attack&user2ID={e.Member.Id}>";
+        string attack = $"<https://www.torn.com/page.php?sid=attack&user2ID={e.Member.Id}>";
 
         return e.Kind switch
         {
             EnemyEventKind.LeavingHospitalSoon =>
-                $"⏰ {name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
+                $"{name} leaves hospital in about {Math.Max(0, e.Seconds)} seconds.\n{attack}",
 
             EnemyEventKind.LeftHospitalEarly =>
-                $"💊 {name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
+                $"{name} left hospital early, {Duration(e.Seconds)} before their timer ran out " +
                 $"(a medical item, or a revive).\n{attack}",
 
             EnemyEventKind.FlewOutOfTorn =>
-                $"✈️ {name} flew out of Torn" +
+                $"{name} flew out of Torn" +
                 (e.Member.Destination.Length > 0 ? $" to {e.Member.Destination}" : "") +
                 (e.Seconds > 0 ? $", landing <t:{DateTimeOffset.UtcNow.ToUnixTimeSeconds() + e.Seconds}:R>." : "."),
 
             EnemyEventKind.LandingInTornSoon =>
-                $"🛬 {name} lands back in Torn in about {Math.Max(0, e.Seconds)} seconds" +
+                $"{name} lands back in Torn in about {Math.Max(0, e.Seconds)} seconds" +
                 (e.Member.Origin.Length > 0 ? $" (from {e.Member.Origin})" : "") + $".\n{attack}",
 
             _ => name,
